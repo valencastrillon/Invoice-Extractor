@@ -55,13 +55,10 @@
     .pill-ok { background:var(--ok-bg); color:var(--ok-text); }
     .pill-warn { background:var(--warn-bg); color:var(--warn-text); }
     .empty-row td { text-align:center; color:var(--muted); padding:32px 14px; }
-    .merge-section { margin-top:28px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; }
-    .merge-header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
-    .merge-header h2 { margin:0; font-size:15px; font-weight:600; }
-    .merge-header p { margin:2px 0 0; font-size:12.5px; color:var(--muted); }
-    .merge-drop { border:1.5px dashed #cbd5e1; border-radius:10px; padding:20px; text-align:center; cursor:pointer; background:#fafafa; font-size:13px; color:var(--muted); }
-    .merge-drop:hover, .merge-drop.dragover { border-color:var(--accent); background:#f3f4f6; }
-    .merge-summary { margin-top:12px; font-size:12.5px; color:var(--text); display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .cta-section { margin-top:36px; text-align:center; padding:8px 0 12px; }
+    .cta-title { margin:0 0 14px; font-size:20px; font-weight:500; color:var(--text); }
+    .cta-button { display:inline-block; width:100%; max-width:720px; background:#045d47; color:#ffffff; text-decoration:none; font-size:14px; font-weight:500; padding:14px 24px; border-radius:6px; box-shadow:0 2px 6px rgba(0,0,0,0.12); transition:background-color .15s, transform .1s; }
+    .cta-button:hover { background:#034a38; transform:translateY(-1px); }
     @media (max-width:760px) { .kpi-grid { grid-template-columns:1fr; } }
   </style>
 </head>
@@ -113,29 +110,18 @@
         </table>
       </section>
 
-      <section class="merge-section">
-        <div class="merge-header">
-          <div>
-            <h2>Consolidar archivos Excel (.xlsx)</h2>
-            <p>Sube varios archivos .xlsx ya descargados para unir sus hojas en un unico archivo consolidado.</p>
-          </div>
-          <div class="actions">
-            <button id="btn-merge-clear" class="btn btn-secondary" type="button" disabled>Limpiar</button>
-            <button id="btn-merge-download" class="btn btn-primary" type="button" disabled>Descargar Excel consolidado</button>
-          </div>
-        </div>
-        <div id="merge-dropzone" class="merge-drop" tabindex="0" role="button">
-          <input id="merge-input" type="file" accept=".xlsx,.xls" multiple hidden />
-          Arrastra aqui varios archivos <strong>.xlsx</strong> o haz clic para seleccionarlos
-        </div>
-        <div id="merge-summary" class="merge-summary hidden"></div>
+      <section class="cta-section">
+        <h2 class="cta-title">¿Subes facturas escaneadas?</h2>
+        <a class="cta-button" href="https://calendar.notion.so/meet/valencastrillon/mbvr3sxt" target="_blank" rel="noopener noreferrer">
+          Si quieres subir documentos escaneados, pregunta por nuestras soluciones con IA
+        </a>
       </section>
     </main>
   </div>
   <script>
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     const MAX_ZIP_FILES = 150;
-    const state = { invoices: [], lineItems: [], errors: [], activeTab: "invoices", vendorTemplates: [], mergeSheets: {}, mergeFiles: [] };
+    const state = { invoices: [], lineItems: [], errors: [], activeTab: "invoices", vendorTemplates: [] };
     const els = {
       dropzone: document.getElementById("dropzone"), fileInput: document.getElementById("file-input"),
       statusBar: document.getElementById("status-bar"), errorBanner: document.getElementById("error-banner"),
@@ -144,10 +130,7 @@
       countItems: document.getElementById("count-items"), tabInvoices: document.getElementById("tab-invoices"),
       tabItems: document.getElementById("tab-items"), btnClear: document.getElementById("btn-clear"),
       btnDownload: document.getElementById("btn-download"), tableHead: document.getElementById("table-head"),
-      tableBody: document.getElementById("table-body"),
-      mergeDrop: document.getElementById("merge-dropzone"), mergeInput: document.getElementById("merge-input"),
-      mergeSummary: document.getElementById("merge-summary"), btnMergeClear: document.getElementById("btn-merge-clear"),
-      btnMergeDownload: document.getElementById("btn-merge-download")
+      tableBody: document.getElementById("table-body")
     };
     fetch("templates.json").then(r => r.ok ? r.json() : []).then(l => { state.vendorTemplates = Array.isArray(l) ? l : []; }).catch(() => {});
     els.dropzone.addEventListener("click", () => els.fileInput.click());
@@ -159,14 +142,6 @@
     els.tabItems.addEventListener("click", () => switchTab("items"));
     els.btnClear.addEventListener("click", clearAll);
     els.btnDownload.addEventListener("click", downloadExcel);
-
-    els.mergeDrop.addEventListener("click", () => els.mergeInput.click());
-    els.mergeDrop.addEventListener("dragover", e => { e.preventDefault(); els.mergeDrop.classList.add("dragover"); });
-    els.mergeDrop.addEventListener("dragleave", () => els.mergeDrop.classList.remove("dragover"));
-    els.mergeDrop.addEventListener("drop", e => { e.preventDefault(); els.mergeDrop.classList.remove("dragover"); if (e.dataTransfer.files?.length) handleMergeFiles(e.dataTransfer.files); });
-    els.mergeInput.addEventListener("change", e => { if (e.target.files?.length) handleMergeFiles(e.target.files); e.target.value = ""; });
-    els.btnMergeClear.addEventListener("click", clearMerge);
-    els.btnMergeDownload.addEventListener("click", downloadMergedExcel);
 
     function switchTab(tab) {
       state.activeTab = tab;
@@ -257,31 +232,62 @@
     }
     function parseGeneric(text, lines, sourceLabel, fileName) {
       const flat = text.replace(/\s+/g, " ");
-      const firstLines = lines.slice(0, 6).map(l => l.text).filter(t => t.length > 2 && !/^[A-Za-z0-9:;]{25,}$/.test(t));
-      const vendorMatch = text.match(/(?:Proveedor|Vendor|Emisor|Razon\s*social)[:\s]+([^\n]{2,60})/i)
-        || flat.match(/(EMPRESAS\s+MUNICIPALES\s+DE\s+CALI[^N\n]*)/i);
-      const invMatch = flat.match(/FACTURA\s+ELECTR[OÓ]NICA(?:\s+DE\s+VENTA)?[\s:#]*([A-Z0-9-]{3,24})/i)
-        || text.match(/(?:Invoice\s*(?:No\.?|Number|#)|Factura(?:\s*electr[oó]nica)?\s*(?:No\.?|N[oº]|#)|N[oº]\s*Factura)[:\s#]*([A-Z0-9-]{2,24})/i);
-      const datePat = "([A-Za-zÁÉÍÓÚáéíóú]+\\s+\\d{1,2}[-\\s]+\\d{4}|\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}|\\d{2,4}[/-]\\d{1,2}[/-]\\d{2,4})";
-      const dateMatch = flat.match(new RegExp("(?:FECHA\\s*(?:DE)?\\s*(?:EXPEDICI[OÓ]N|EMISI[OÓ]N)|Invoice\\s*date|Date)[:\\s]*" + datePat, "i"));
-      const dueMatch = flat.match(new RegExp("(?:FECHA\\s*(?:DE)?\\s*VENCIMIENTO|Due\\s*date|Vencimiento)[:\\s]*" + datePat, "i"));
+      const firstLines = lines.slice(0, 8).map(l => l.text).filter(t => t.length > 2 && !/^[A-Za-z0-9:;]{25,}$/.test(t) && !/^(Hola,|Periodo)/i.test(t));
+
+      let vendor = "";
+      if (/COLOMBIA\s+MOVIL\s+S\s*A\.?S|mi\.tigo\.com\.co/i.test(flat)) vendor = "Tigo (Colombia Movil S.A.S.)";
+      else if (/EMPRESAS\s+MUNICIPALES\s+DE\s+CALI/i.test(flat)) vendor = "EMCALI E.I.C.E. E.S.P.";
+      else {
+        const vm = text.match(/\b(?:Proveedor|Vendor|Emisor|Razon\s*social)\b[:\s]+([^\n]{2,60})/i);
+        vendor = vm ? vm[1].trim() : (firstLines[0] || fileName).slice(0, 48);
+      }
+
+      const invMatch =
+        flat.match(/N[uú]mero\s+de\s+factura[:\s]+([A-Z0-9-]{3,24})/i)
+        || flat.match(/FACTURA\s+ELECTR[OÓ]NICA(?:\s+DE\s+VENTA)?\s*(?:N[oº°.]*)?[:\s#]*([A-Z]*\d[A-Z0-9-]{2,22})/i)
+        || flat.match(/\b(?:Invoice\s*(?:No\.?|Number|#)|Factura\s*(?:No\.?|N[oº°]|#))[:\s#]*([A-Z]*\d[A-Z0-9-]{2,22})/i);
+
+      const datePat = "(\\d{1,2}\\s+de\\s+[A-Za-zÁÉÍÓÚáéíóú]+\\s+de\\s+\\d{4}|[A-Za-zÁÉÍÓÚáéíóú]+\\s+\\d{1,2}[-\\s]+\\d{4}|\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}|\\d{2,4}[/-]\\d{1,2}[/-]\\d{2,4})";
+      const dateMatch = flat.match(new RegExp("(?:FECHA\\s*(?:DE)?\\s*(?:EXPEDICI[OÓ]N|EMISI[OÓ]N)(?:\\s+FACTURA)?|Invoice\\s*date)\\s*[:\\s]*" + datePat, "i"));
+      const dueMatch = flat.match(new RegExp("(?:FECHA\\s*(?:L[IÍ]MITE\\s*DE\\s*PAGO|DE\\s*VENCIMIENTO)|Due\\s*date|Vencimiento)\\s*[:\\s]*" + datePat, "i"));
+
       const currMatch = text.match(/\b(USD|COP|EUR|MXN|GBP)\b/i);
-      const isCol = /\b(NIT|DIAN|Colombia|EMCALI)\b/i.test(text);
-      const refMatch = flat.match(/(?:Reference|Referencia|PO\s*#?|Orden\s*de\s*compra|CONTRATO)[:\s#]*([A-Z0-9-]{2,24})/i);
-      const periodMatch = text.match(/(?:Periodo\s*Facturaci[oó]n|Period|Periodo)[:\s]*([^\n]{3,35})/i);
-      const net = parseAmount(flat.match(/(?:SubTotal(?:\s+Servicios\s+[A-Z]+)?|Net(?:\s*amount)?|Base\s*gravable)[:\s$€]*([\d.,]+)/i)?.[1]);
-      const tax = parseAmount(flat.match(/(?:\+\s*IVA|Tax|IVA(?:\s*\d+%?)?|Impuesto)[:\s$€]*([\d.,]+)/i)?.[1]);
-      let total = parseAmount(flat.match(/(?:TOTAL\s*A\s*PAGAR|Total\s*(?:due|amount|factura)?|Grand\s*total)[:\s$€]*([\d.,]+)/i)?.[1]);
-      if (!total && (net || tax)) total = round2(net + tax);
+      const isCol = /\b(NIT|DIAN|Colombia|EMCALI|TIGO)\b/i.test(text);
+      const refMatch = flat.match(/\b(?:Reference|Referencia|PO\s*#|Orden\s*de\s*compra|CONTRATO|N[uú]mero\s+de\s+cuenta)\b[:\s#]*([A-Z0-9-]{4,24})/i);
+      const periodMatch = flat.match(/\b(?:Per[ií]odo\s*(?:de\s*)?facturaci[oó]n|Per[ií]odo\s*facturado|Period)\b[:\s]*(\d{2}\/\d{2}\/\d{4}\s+al\s+\d{2}\/\d{2}\/\d{4}|[A-Z]{3}\s+\d{1,2}\s+a\s+[A-Z]{3}\s+\d{1,2}|[^\n]{5,30})/i);
+
+      const amtPat = "\\$?\\s*(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{2})?|\\d+[.,]\\d{2})";
+      const net = parseAmount(
+        flat.match(new RegExp("\\b(?:SubTotal(?:\\s+Servicios\\s+[A-Z]+)?|Net(?:\\s*amount)?|Base\\s*gravable)\\b[:\\s]*" + amtPat, "i"))?.[1]
+      );
+
+      let tax = parseAmount(
+        flat.match(new RegExp("(?:\\+\\s*IVA|\\bIVA\\b(?:\\s*\\d+%?)?|\\bTax\\b|\\bImpuesto\\b)[:\\s]*" + amtPat, "i"))?.[1]
+      );
+      const tigoRow = flat.match(/Subtotal\s+\$\s*([\d.,]+)\s+\$\s*[\d.,]+\s+\$\s*([\d.,]+)\s+\$\s*([\d.,]+)\s+\$\s*([\d.,]+)/i);
+      let finalNet = net;
+      if (tigoRow) {
+        finalNet = parseAmount(tigoRow[1]);
+        tax = round2(parseAmount(tigoRow[2]) + parseAmount(tigoRow[3]));
+      }
+
+      let total = parseAmount(
+        flat.match(new RegExp("(?:Valor\\s+total\\s+a\\s+pagar|Tu\\s+factura\\s+de\\s+este\\s+mes|Pago\\s+Total|TOTAL\\s*A\\s*PAGAR|Grand\\s*total)(?:[^\\d$]{0,45})\\$\\s*(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})?)", "i"))?.[1]
+        || flat.match(new RegExp("\\b(?:TOTAL\\s*A\\s*PAGAR|Pago\\s+Total|Total\\s*factura)\\b[:\\s]*" + amtPat, "i"))?.[1]
+      );
+      if (!total && tigoRow) total = parseAmount(tigoRow[4]);
+      if (!total && (finalNet || tax)) total = round2(finalNet + tax);
+
       return {
-        id: String(Date.now() + Math.random()), source: sourceLabel,
-        vendor: vendorMatch ? vendorMatch[1].trim() : (firstLines[0] || fileName).slice(0, 48),
+        id: String(Date.now() + Math.random()), source: sourceLabel, vendor,
         invoiceNumber: invMatch ? invMatch[1].trim() : "-",
         date: dateMatch ? dateMatch[1].trim() : "-",
         dueDate: dueMatch ? dueMatch[1].trim() : "-",
         currency: currMatch ? currMatch[1].toUpperCase() : (isCol ? "COP" : "USD"),
-        net, tax, total, period: periodMatch ? periodMatch[1].trim() : "-",
-        reference: refMatch ? refMatch[1].trim() : "-", linesCount: 0, check: "-"
+        net: finalNet, tax, total,
+        period: periodMatch ? periodMatch[1].trim() : "-",
+        reference: refMatch ? refMatch[1].trim() : "-",
+        linesCount: 0, check: "-"
       };
     }
     function extractLineItems(lines, invoice) {
@@ -356,40 +362,8 @@
       XLSX.utils.book_append_sheet(wb, wsIt, "Line items");
       XLSX.writeFile(wb, "invoices_" + new Date().toISOString().slice(0, 10) + ".xlsx");
     }
-
-    async function handleMergeFiles(fileList) {
-      for (const file of Array.from(fileList)) {
-        if (!/\.xlsx?$/i.test(file.name)) continue;
-        const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-        state.mergeFiles.push(file.name);
-        for (const name of wb.SheetNames) {
-          const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: "" });
-          if (!state.mergeSheets[name]) state.mergeSheets[name] = [];
-          rows.forEach(r => state.mergeSheets[name].push({ ArchivoExcel: file.name, ...r }));
-        }
-      }
-      const totalRows = Object.values(state.mergeSheets).reduce((a, r) => a + r.length, 0);
-      els.mergeSummary.innerHTML = `<span class="pill pill-ok">${state.mergeFiles.length} archivo(s)</span> <span>${Object.keys(state.mergeSheets).length} hoja(s) &bull; ${totalRows} filas consolidadas</span>`;
-      els.mergeSummary.classList.remove("hidden");
-      els.btnMergeClear.disabled = false;
-      els.btnMergeDownload.disabled = totalRows === 0;
-    }
-    function clearMerge() {
-      state.mergeSheets = {}; state.mergeFiles = [];
-      els.mergeSummary.classList.add("hidden");
-      els.btnMergeClear.disabled = true; els.btnMergeDownload.disabled = true;
-    }
-    function downloadMergedExcel() {
-      const wb = XLSX.utils.book_new();
-      for (const [sheetName, rows] of Object.entries(state.mergeSheets)) {
-        if (rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), sheetName.slice(0, 31));
-      }
-      XLSX.writeFile(wb, "invoices_consolidado_" + new Date().toISOString().slice(0, 10) + ".xlsx");
-    }
-
     function formatMoney(v) { return "$" + Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function escapeHtml(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   </script>
 </body>
 </html>
-```
